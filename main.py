@@ -107,7 +107,7 @@ async def on_message(message):
         if len(msg_log[message.author.id]) > 5:
             try: await message.delete()
             except: pass
-            await message.channel.send(f"{message.author.mention} اهدى شوية، سبام ممنوع", delete_after=5)
+            await message.channel.send(f"{message.author.mention}"يلا يمخرب من هنا مفكرنا بلا نضام", delete_after=5)
             msg_log[message.author.id].clear()
             return
         low = message.content.lower()
@@ -136,31 +136,6 @@ async def on_message(message):
             db.commit(); db.close()
     await bot.process_commands(message)
 
-# ---------- المتجر ----------
-@bot.tree.command(name="بيع", description="تسجيل طلب بيع جديد")
-@app_commands.describe(المنتج="اسم المنتج", السعر="السعر", المشتري="مين اشترى")
-async def sell(interaction: discord.Interaction, المنتج: str, السعر: str, المشتري: discord.Member):
-    if not is_on("store"): return await interaction.response.send_message("النظام مقفول", ephemeral=True)
-    db = sqlite3.connect("database.db"); cur = db.cursor()
-    cur.execute("INSERT INTO orders (user_id, item, price, date) VALUES (?,?,?,?)", (المشتري.id, المنتج, السعر, datetime.now().strftime("%Y-%m-%d %H:%M")))
-    db.commit(); db.close()
-    embed = discord.Embed(title="✅ تم تسجيل طلب جديد", color=0x00ff00)
-    embed.add_field(name="المنتج", value=المنتج)
-    embed.add_field(name="السعر", value=السعر)
-    embed.add_field(name="المشتري", value=المشتري.mention)
-    embed.add_field(name="البائع", value=interaction.user.mention)
-    await interaction.response.send_message(embed=embed)
-    await log_action(interaction.guild, f"طلب جديد: {المنتج} - {السعر} - المشتري {المشتري.mention}")
-
-@bot.tree.command(name="مبيعاتي", description="عرض آخر المبيعات")
-async def my_sales(interaction: discord.Interaction):
-    db = sqlite3.connect("database.db"); cur = db.cursor()
-    cur.execute("SELECT item, price, date FROM orders ORDER BY id DESC LIMIT 10")
-    rows = cur.fetchall(); db.close()
-    if not rows: return await interaction.response.send_message("لسه مفيش مبيعات", ephemeral=True)
-    txt = "\n".join([f"• {r[0]} - {r[1]} - {r[2]}" for r in rows])
-    await interaction.response.send_message(embed=discord.Embed(title="📦 آخر المبيعات", description=txt, color=0x5865F2), ephemeral=True)
-
 # ---------- الإجازات ----------
 @bot.tree.command(name="اجازة", description="تسجيل إجازة أدمن")
 @app_commands.describe(السبب="سبب الإجازة", لحد_امتى="مثال: 2026-12-20")
@@ -175,7 +150,7 @@ async def end_vacation(interaction: discord.Interaction):
     db = sqlite3.connect("database.db"); cur = db.cursor()
     cur.execute("DELETE FROM vacations WHERE user_id=?", (interaction.user.id,))
     db.commit(); db.close()
-    await interaction.response.send_message("✅ رجعت من الإجازة، نورت!", ephemeral=True)
+    await interaction.response.send_message(" مرحبا بالعزده يحب!", ephemeral=True)
 
 @tasks.loop(hours=1)
 async def check_vacation():

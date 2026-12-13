@@ -1,5 +1,1 @@
-discord.py==2.3.2
-Pillow
-aiohttp
-arabic-reshaper
-python-bidi
+discord.py=2.3.2

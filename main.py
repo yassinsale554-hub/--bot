@@ -50,7 +50,10 @@ def is_on(system):
 async def log_action(guild, text):
     ch = guild.get_channel(LOG_CHANNEL)
     if ch:
-        await ch.send(embed=discord.Embed(title="🛡️ لوج", description=text, color=0x5865F2))
+        try:
+            await ch.send(embed=discord.Embed(title="🛡️ لوج", description=text, color=0x5865F2))
+        except:
+            pass
 
 intents = discord.Intents.all()
 bot = commands.Bot(command_prefix="!", intents=intents)
@@ -61,9 +64,12 @@ bad_words = ["discord.gg/", "t.me/", "crypto", "free nitro", "steamcommunity"]
 @bot.event
 async def on_ready():
     print(f"✅ اشتغل: {bot.user}")
-    try: await bot.tree.sync()
+    try: 
+        await bot.tree.sync()
+        print("✅ الاوامر اتزامنت")
     except Exception as e: print(e)
-    check_vacation.start()
+    if not check_vacation.is_running():
+        check_vacation.start()
 
 # ---------- الحماية Anti-Nuke + Anti-Troll ----------
 @bot.event
@@ -107,7 +113,7 @@ async def on_message(message):
         if len(msg_log[message.author.id]) > 5:
             try: await message.delete()
             except: pass
-            await message.channel.send(f"{message.author.mention}"يلا يمخرب من هنا مفكرنا بلا نضام", delete_after=5)
+            await message.channel.send(f"{message.author.mention} اهدى شوية، سبام ممنوع", delete_after=5)
             msg_log[message.author.id].clear()
             return
         low = message.content.lower()
@@ -136,21 +142,46 @@ async def on_message(message):
             db.commit(); db.close()
     await bot.process_commands(message)
 
+# ---------- المتجر ----------
+@bot.tree.command(name="بيع", description="تسجيل طلب بيع جديد")
+@app_commands.describe(product="اسم المنتج", price="السعر", buyer="مين اشترى")
+async def sell(interaction: discord.Interaction, product: str, price: str, buyer: discord.Member):
+    if not is_on("store"): return await interaction.response.send_message("النظام مقفول", ephemeral=True)
+    db = sqlite3.connect("database.db"); cur = db.cursor()
+    cur.execute("INSERT INTO orders (user_id, item, price, date) VALUES (?,?,?,?)", (buyer.id, product, price, datetime.now().strftime("%Y-%m-%d %H:%M")))
+    db.commit(); db.close()
+    embed = discord.Embed(title="✅ تم تسجيل طلب جديد", color=0x00ff00)
+    embed.add_field(name="المنتج", value=product)
+    embed.add_field(name="السعر", value=price)
+    embed.add_field(name="المشتري", value=buyer.mention)
+    embed.add_field(name="البائع", value=interaction.user.mention)
+    await interaction.response.send_message(embed=embed)
+    await log_action(interaction.guild, f"طلب جديد: {product} - {price} - المشتري {buyer.mention}")
+
+@bot.tree.command(name="مبيعاتي", description="عرض آخر المبيعات")
+async def my_sales(interaction: discord.Interaction):
+    db = sqlite3.connect("database.db"); cur = db.cursor()
+    cur.execute("SELECT item, price, date FROM orders ORDER BY id DESC LIMIT 10")
+    rows = cur.fetchall(); db.close()
+    if not rows: return await interaction.response.send_message("لسه مفيش مبيعات", ephemeral=True)
+    txt = "\n".join([f"• {r[0]} - {r[1]} - {r[2]}" for r in rows])
+    await interaction.response.send_message(embed=discord.Embed(title="📦 آخر المبيعات", description=txt, color=0x5865F2), ephemeral=True)
+
 # ---------- الإجازات ----------
 @bot.tree.command(name="اجازة", description="تسجيل إجازة أدمن")
-@app_commands.describe(السبب="سبب الإجازة", لحد_امتى="مثال: 2026-12-20")
-async def vacation(interaction: discord.Interaction, السبب: str, لحد_امتى: str):
+@app_commands.describe(reason="سبب الإجازة", until="مثال: 2026-12-20")
+async def vacation(interaction: discord.Interaction, reason: str, until: str):
     db = sqlite3.connect("database.db"); cur = db.cursor()
-    cur.execute("INSERT OR REPLACE INTO vacations VALUES (?,?,?)", (interaction.user.id, السبب, لحد_امتى))
+    cur.execute("INSERT OR REPLACE INTO vacations VALUES (?,?,?)", (interaction.user.id, reason, until))
     db.commit(); db.close()
-    await interaction.response.send_message(f"✅ إجازتك متسجلة لحد {لحد_امتى} - {السبب}", ephemeral=True)
+    await interaction.response.send_message(f"✅ إجازتك متسجلة لحد {until} - {reason}", ephemeral=True)
 
 @bot.tree.command(name="انهاء-اجازة", description="انهاء إجازتك")
 async def end_vacation(interaction: discord.Interaction):
     db = sqlite3.connect("database.db"); cur = db.cursor()
     cur.execute("DELETE FROM vacations WHERE user_id=?", (interaction.user.id,))
     db.commit(); db.close()
-    await interaction.response.send_message(" مرحبا بالعزده يحب!", ephemeral=True)
+    await interaction.response.send_message("✅ رجعت من الإجازة، نورت!", ephemeral=True)
 
 @tasks.loop(hours=1)
 async def check_vacation():
@@ -161,8 +192,8 @@ async def check_vacation():
 
 # ---------- الليفلينج ----------
 @bot.tree.command(name="رانك", description="شوف ليفلك و XP بتاعك")
-async def rank(interaction: discord.Interaction, عضو: discord.Member = None):
-    target = عضو or interaction.user
+async def rank(interaction: discord.Interaction, member: discord.Member = None):
+    target = member or interaction.user
     db = sqlite3.connect("database.db"); cur = db.cursor()
     cur.execute("SELECT xp, level FROM levels WHERE user_id=?", (target.id,))
     row = cur.fetchone(); db.close()
@@ -192,15 +223,15 @@ async def top(interaction: discord.Interaction):
 
 # ---------- التحكم ----------
 @bot.tree.command(name="تحكم", description="تشغيل / قفل أي نظام")
-@app_commands.describe(النظام="protection / store / leveling", الحالة="on / off")
+@app_commands.describe(system="protection / store / leveling", state="on / off")
 @app_commands.checks.has_permissions(administrator=True)
-async def control(interaction: discord.Interaction, النظام: str, الحالة: str):
-    if النظام not in ["protection", "store", "leveling"] or الحالة not in ["on", "off"]:
+async def control(interaction: discord.Interaction, system: str, state: str):
+    if system not in ["protection", "store", "leveling"] or state not in ["on", "off"]:
         return await interaction.response.send_message("اكتب: protection / store / leveling و on / off", ephemeral=True)
     db = sqlite3.connect("database.db"); cur = db.cursor()
-    cur.execute("UPDATE settings SET value=? WHERE key=?", (الحالة, النظام))
+    cur.execute("UPDATE settings SET value=? WHERE key=?", (state, system))
     db.commit(); db.close()
-    await interaction.response.send_message(f"✅ نظام {النظام} بقى **{الحالة}**", ephemeral=True)
+    await interaction.response.send_message(f"✅ نظام {system} بقى **{state}**", ephemeral=True)
 
 # ---------- ق / ف / م ----------
 @bot.tree.command(name="ق", description="قفل الروم الحالي")
@@ -216,19 +247,19 @@ async def unlock_cmd(interaction: discord.Interaction):
     await interaction.response.send_message("🔓 تم فتح الروم")
 
 @bot.tree.command(name="م", description="مسح رسايل الروم")
-@app_commands.describe(العدد="كام رسالة؟")
+@app_commands.describe(count="كام رسالة؟")
 @app_commands.checks.has_permissions(manage_messages=True)
-async def clear_short(interaction: discord.Interaction, العدد: int = 50):
+async def clear_short(interaction: discord.Interaction, count: int = 50):
     await interaction.response.defer(ephemeral=True)
-    deleted = await interaction.channel.purge(limit=العدد)
+    deleted = await interaction.channel.purge(limit=count)
     await interaction.followup.send(f"🧹 تم مسح {len(deleted)} رسالة", ephemeral=True)
 
 @bot.tree.command(name="مسح", description="مسح رسايل الروم")
-@app_commands.describe(العدد="كام رسالة؟")
+@app_commands.describe(count="كام رسالة؟")
 @app_commands.checks.has_permissions(manage_messages=True)
-async def clear_cmd(interaction: discord.Interaction, العدد: int = 50):
+async def clear_cmd(interaction: discord.Interaction, count: int = 50):
     await interaction.response.defer(ephemeral=True)
-    deleted = await interaction.channel.purge(limit=العدد)
+    deleted = await interaction.channel.purge(limit=count)
     await interaction.followup.send(f"🧹 تم مسح {len(deleted)} رسالة", ephemeral=True)
 
 bot.run(TOKEN)

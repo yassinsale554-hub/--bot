@@ -1,9 +1,10 @@
 import discord
 from discord.ext import commands
+import os
 import json
 import datetime
 
-TOKEN = "حط_التوكن_هنا"
+TOKEN = os.getenv("TOKEN")
 LOG_CHANNEL_ID = 1580293992224915470
 OWNER_ID = 4897
 

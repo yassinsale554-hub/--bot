@@ -1,10 +1,26 @@
 import discord
 from discord.ext import commands, tasks
 from discord import app_commands
-import json, sqlite3, random, os
+import json, sqlite3, random, os, threading
 from collections import defaultdict
 from datetime import datetime
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
+# ---------- سيرفر ويب عشان Render يفضل صاحي 24 ساعة ----------
+def keep_alive():
+    port = int(os.environ.get("PORT", 8080))
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"Bot is Online!")
+        def log_message(self, *args):
+            pass
+    HTTPServer(("0.0.0.0", port), Handler).serve_forever()
+
+threading.Thread(target=keep_alive, daemon=True).start()
+
+# ---------- الإعدادات ----------
 TOKEN = os.getenv("TOKEN")
 with open("config.json") as f:
     config = json.load(f)
@@ -13,6 +29,7 @@ LOG_CHANNEL = config["LOG_CHANNEL"]
 NUKE_LIMIT = config["NUKE_BAN_LIMIT"]
 NUKE_TIME = config["NUKE_TIME"]
 
+# ---------- قاعدة البيانات ----------
 db = sqlite3.connect("database.db")
 cur = db.cursor()
 cur.execute("CREATE TABLE IF NOT EXISTS levels (user_id INTEGER PRIMARY KEY, xp INTEGER, level INTEGER)")
@@ -48,6 +65,7 @@ async def on_ready():
     except Exception as e: print(e)
     check_vacation.start()
 
+# ---------- الحماية Anti-Nuke + Anti-Troll ----------
 @bot.event
 async def on_member_ban(guild, user):
     if not is_on("protection"): return
@@ -62,7 +80,7 @@ async def on_member_ban(guild, user):
             if member:
                 try: await member.edit(roles=[])
                 except: pass
-                await log_action(guild, f"🚨 Anti-Nuke: تم سحب رولات {actor.mention}")
+                await log_action(guild, f"🚨 Anti-Nuke: تم سحب رولات {actor.mention} - حاول يبند {len(ban_log[actor.id])} بسرعة")
                 ban_log[actor.id].clear()
 
 @bot.event
@@ -78,6 +96,7 @@ async def on_member_join(member):
             except: pass
             await log_action(member.guild, f"🚨 Anti-Troll: تم تبنيد {member.mention} واللي ضافه {adder.mention}")
 
+# ---------- Anti-Spam + Anti-Links + Leveling ----------
 @bot.event
 async def on_message(message):
     if message.author.bot or not message.guild: return
@@ -96,7 +115,7 @@ async def on_message(message):
             try: await message.delete()
             except: pass
             await message.channel.send(f"{message.author.mention} اللينكات / السكام ممنوع", delete_after=5)
-            await log_action(message.guild, f"تم مسح رسالة سكام من {message.author.mention}")
+            await log_action(message.guild, f"تم مسح رسالة سكام من {message.author.mention}: {message.content[:100]}")
             return
     if is_on("leveling") and len(message.content) >= 5:
         xp_gain = random.randint(5, 15)
@@ -117,6 +136,7 @@ async def on_message(message):
             db.commit(); db.close()
     await bot.process_commands(message)
 
+# ---------- المتجر ----------
 @bot.tree.command(name="بيع", description="تسجيل طلب بيع جديد")
 @app_commands.describe(المنتج="اسم المنتج", السعر="السعر", المشتري="مين اشترى")
 async def sell(interaction: discord.Interaction, المنتج: str, السعر: str, المشتري: discord.Member):
@@ -141,6 +161,7 @@ async def my_sales(interaction: discord.Interaction):
     txt = "\n".join([f"• {r[0]} - {r[1]} - {r[2]}" for r in rows])
     await interaction.response.send_message(embed=discord.Embed(title="📦 آخر المبيعات", description=txt, color=0x5865F2), ephemeral=True)
 
+# ---------- الإجازات ----------
 @bot.tree.command(name="اجازة", description="تسجيل إجازة أدمن")
 @app_commands.describe(السبب="سبب الإجازة", لحد_امتى="مثال: 2026-12-20")
 async def vacation(interaction: discord.Interaction, السبب: str, لحد_امتى: str):
@@ -163,6 +184,7 @@ async def check_vacation():
     cur.execute("DELETE FROM vacations WHERE end_date < ?", (today,))
     db.commit(); db.close()
 
+# ---------- الليفلينج ----------
 @bot.tree.command(name="رانك", description="شوف ليفلك و XP بتاعك")
 async def rank(interaction: discord.Interaction, عضو: discord.Member = None):
     target = عضو or interaction.user
@@ -176,7 +198,7 @@ async def rank(interaction: discord.Interaction, عضو: discord.Member = None):
     embed.set_thumbnail(url=target.display_avatar.url)
     await interaction.response.send_message(embed=embed)
 
-@bot.tree.command(name="توب", description="لوحة المتصدرين")
+@bot.tree.command(name="توب", description="لوحة المتصدرين - Snow x Winter")
 async def top(interaction: discord.Interaction):
     db = sqlite3.connect("database.db"); cur = db.cursor()
     cur.execute("SELECT user_id, xp, level FROM levels ORDER BY level DESC, xp DESC LIMIT 10")
@@ -193,6 +215,7 @@ async def top(interaction: discord.Interaction):
     embed.description = desc
     await interaction.response.send_message(embed=embed)
 
+# ---------- التحكم ----------
 @bot.tree.command(name="تحكم", description="تشغيل / قفل أي نظام")
 @app_commands.describe(النظام="protection / store / leveling", الحالة="on / off")
 @app_commands.checks.has_permissions(administrator=True)
@@ -203,5 +226,34 @@ async def control(interaction: discord.Interaction, النظام: str, الحا�
     cur.execute("UPDATE settings SET value=? WHERE key=?", (الحالة, النظام))
     db.commit(); db.close()
     await interaction.response.send_message(f"✅ نظام {النظام} بقى **{الحالة}**", ephemeral=True)
+
+# ---------- ق / ف / م ----------
+@bot.tree.command(name="ق", description="قفل الروم الحالي")
+@app_commands.checks.has_permissions(manage_channels=True)
+async def lock_cmd(interaction: discord.Interaction):
+    await interaction.channel.set_permissions(interaction.guild.default_role, send_messages=False)
+    await interaction.response.send_message("🔒 تم قفل الروم")
+
+@bot.tree.command(name="ف", description="فتح الروم الحالي")
+@app_commands.checks.has_permissions(manage_channels=True)
+async def unlock_cmd(interaction: discord.Interaction):
+    await interaction.channel.set_permissions(interaction.guild.default_role, send_messages=True)
+    await interaction.response.send_message("🔓 تم فتح الروم")
+
+@bot.tree.command(name="م", description="مسح رسايل الروم")
+@app_commands.describe(العدد="كام رسالة؟")
+@app_commands.checks.has_permissions(manage_messages=True)
+async def clear_short(interaction: discord.Interaction, العدد: int = 50):
+    await interaction.response.defer(ephemeral=True)
+    deleted = await interaction.channel.purge(limit=العدد)
+    await interaction.followup.send(f"🧹 تم مسح {len(deleted)} رسالة", ephemeral=True)
+
+@bot.tree.command(name="مسح", description="مسح رسايل الروم")
+@app_commands.describe(العدد="كام رسالة؟")
+@app_commands.checks.has_permissions(manage_messages=True)
+async def clear_cmd(interaction: discord.Interaction, العدد: int = 50):
+    await interaction.response.defer(ephemeral=True)
+    deleted = await interaction.channel.purge(limit=العدد)
+    await interaction.followup.send(f"🧹 تم مسح {len(deleted)} رسالة", ephemeral=True)
 
 bot.run(TOKEN)

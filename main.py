@@ -5,7 +5,6 @@ import json, sqlite3, random, os
 from collections import defaultdict
 from datetime import datetime
 
-# التوكن من الاستضافة مش من الملف - أمان
 TOKEN = os.getenv("TOKEN")
 with open("config.json") as f:
     config = json.load(f)
@@ -99,7 +98,6 @@ async def on_message(message):
             await message.channel.send(f"{message.author.mention} اللينكات / السكام ممنوع", delete_after=5)
             await log_action(message.guild, f"تم مسح رسالة سكام من {message.author.mention}")
             return
-    # الليفلينج من غير VIP خالص
     if is_on("leveling") and len(message.content) >= 5:
         xp_gain = random.randint(5, 15)
         db = sqlite3.connect("database.db"); cur = db.cursor()
